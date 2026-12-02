@@ -7,6 +7,7 @@ import {
 
 type Props = {
   anchorRef: React.RefObject<HTMLElement>;
+  scrollPanelRef?: React.RefObject<HTMLDivElement | null>;
   open: boolean;
   zIndex?: number;
   fixedWidthPx?: number;
@@ -32,6 +33,7 @@ const DEFAULT_DESKTOP_MAX_WIDTH_PX = 480;
 
 const FloatingList = ({
   anchorRef,
+  scrollPanelRef,
   open,
   zIndex = 300000,
   fixedWidthPx,
@@ -51,7 +53,8 @@ const FloatingList = ({
   viewportPadding,
   children,
 }: Props) => {
-  const panelRef = useRef<HTMLDivElement | null>(null);
+  const internalPanelRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = scrollPanelRef ?? internalPanelRef;
   const resolvedWidthStrategy =
     widthStrategy ??
     (matchAvailableWidth === true ? "viewport" : matchAvailableWidth === false ? "anchor" : "responsive");

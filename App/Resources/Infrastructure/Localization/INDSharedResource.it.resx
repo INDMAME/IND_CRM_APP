@@ -1002,6 +1002,9 @@
   <data name="Dropdown_NoResults" xml:space="preserve">
     <value>Nessun risultato.</value>
   </data>
+  <data name="Dropdown_LoadMore" xml:space="preserve">
+    <value>Carica altri risultati</value>
+  </data>
   <data name="Dropdown_ShowOptions" xml:space="preserve">
     <value>Mostra opzioni</value>
   </data>

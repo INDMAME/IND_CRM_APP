@@ -1,3 +1,4 @@
+import type { VisitLookupSnapshot } from "../hooks/useVisitLookupPages.ts";
 import { makeCache } from "./makeCache.ts";
 
 const CURRENT_COMPANY = String(globalThis.__IND_SELECTED_COMPANY__ || "").trim().toUpperCase();
@@ -8,8 +9,8 @@ export const CONTACTS_STORAGE_KEY = `visitas_contacts_cache_v1${COMPANY_STORAGE_
 export const CONTACTS_SELECTION_KEY = `visitas_contacts_selected_v1${COMPANY_STORAGE_SUFFIX}`;
 export const CREATE_FRESH_PARAM = "fresh";
 
-const clientCache = makeCache<unknown[]>(10);
-const contactsCache = makeCache<unknown[]>(10);
+const clientCache = makeCache<VisitLookupSnapshot<unknown>>(10);
+const contactsCache = makeCache<VisitLookupSnapshot<unknown>>(10);
 
 const cacheKeyWithCompany = (key: string) => `${CURRENT_COMPANY || "DEFAULT"}::${key}`;
 
@@ -31,36 +32,33 @@ const writeStorage = (key: string, data: Record<string, unknown>) => {
   }
 };
 
-export const getClientCache = (query: string): unknown[] | null => {
+export const getClientCache = (query: string): VisitLookupSnapshot<unknown> | null => {
   const cacheKey = cacheKeyWithCompany(query);
   if (!clientCache.has(cacheKey)) return null;
   return clientCache.get(cacheKey) || null;
 };
 
-export const hasClientCache = (query: string): boolean => {
-  return clientCache.has(cacheKeyWithCompany(query));
+export const setClientCache = (query: string, snapshot: VisitLookupSnapshot<unknown>): void => {
+  clientCache.set(cacheKeyWithCompany(query), snapshot);
 };
 
-export const setClientCache = (query: string, items: unknown[]): void => {
-  clientCache.set(cacheKeyWithCompany(query), items);
+export const getCachedContacts = (account: string): VisitLookupSnapshot<unknown> | null => {
+  const key = cacheKeyWithCompany(account);
+  if (contactsCache.has(key)) return contactsCache.get(key) || null;
+
+  // Older cache entries store only rows, so their next page cannot be determined safely.
+  const cached = readStorage(CONTACTS_STORAGE_KEY)[account] as VisitLookupSnapshot<unknown> | undefined;
+  if (!cached || !Array.isArray(cached.items) || !Number.isInteger(cached.page) || cached.page < 1 ||
+      typeof cached.hasMore !== "boolean") return null;
+
+  contactsCache.set(key, cached);
+  return cached;
 };
 
-export const getCachedContacts = (account: string): unknown[] | null => {
-  const cacheKey = cacheKeyWithCompany(account);
-  if (contactsCache.has(cacheKey)) return contactsCache.get(cacheKey) || null;
+export const setCachedContacts = (account: string, snapshot: VisitLookupSnapshot<unknown>): void => {
+  contactsCache.set(cacheKeyWithCompany(account), snapshot);
   const store = readStorage(CONTACTS_STORAGE_KEY);
-  const cached = store[account];
-  if (Array.isArray(cached)) {
-    contactsCache.set(cacheKey, cached);
-    return cached;
-  }
-  return null;
-};
-
-export const setCachedContacts = (account: string, items: unknown[]): void => {
-  contactsCache.set(cacheKeyWithCompany(account), items);
-  const store = readStorage(CONTACTS_STORAGE_KEY);
-  store[account] = items;
+  store[account] = snapshot;
   writeStorage(CONTACTS_STORAGE_KEY, store);
 };
 

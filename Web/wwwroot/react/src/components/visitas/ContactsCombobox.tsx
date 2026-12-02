@@ -1,10 +1,12 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { XMarkIcon } from "@heroicons/react/20/solid";
 import FloatingList from "../commons/FloatingList.tsx";
 import Spinner from "../commons/Spinner.tsx";
 import { ChevronDownSvg, ChevronUpSvg } from "../commons/chevrons.tsx";
 import { fetchJson } from "../../services/apiService.ts";
 import { handleComboboxKeyDown } from "../../hooks/useComboboxKeyboard.ts";
+import { useFloatingPagination } from "../../hooks/useFloatingPagination.ts";
+import { useVisitLookupPages, VISIT_LOOKUP_PAGE_SIZE, type VisitLookupSnapshot } from "../../hooks/useVisitLookupPages.ts";
 import { useOutsideClick } from "../../hooks/useOutsideClick.ts";
 import { classNames } from "../../utils/classNames.ts";
 import { indFormat, indT } from "../../utils/indI18n.ts";
@@ -21,6 +23,8 @@ type ContactOption = {
 type ContactsDropdownResponse = {
   items?: unknown[];
   Items?: unknown[];
+  total?: number;
+  Total?: number;
 };
 
 type ContactsComboboxProps = {
@@ -31,24 +35,46 @@ type ContactsComboboxProps = {
   panelClassName?: string;
 };
 
+const toText = (value: unknown) => String(value ?? "").trim();
+
+// Converts contact rows from the dropdown endpoint.
+function mapContacts(rows: unknown[]): ContactOption[] {
+  return rows.flatMap((entry) => {
+    if (!entry || typeof entry !== "object" || isNoDataRow(entry)) return [];
+
+    const record = entry as Record<string, unknown>;
+    const value = toText(record.recId ?? record.RecId);
+    const name = toText(record.name ?? record.Name);
+    if (!value || isNoDataText(name)) return [];
+
+    return [{
+      value,
+      text: name.toUpperCase(),
+      cargo: toText(record.cargo ?? record.Cargo).toUpperCase(),
+      empresa: toText(record.empresa ?? record.Empresa).toUpperCase(),
+    }];
+  });
+}
+
+// Reads contacts for the loaded account. The text filter stays local.
+async function fetchContacts(account: string, page: number, signal: AbortSignal) {
+  const url = `/Visitas/GetContactsForDropdown?accountNum=${encodeURIComponent(account)}&page=${page}&pageSize=${VISIT_LOOKUP_PAGE_SIZE}`;
+  const data = await fetchJson<ContactsDropdownResponse>(url, { signal });
+  const rows = Array.isArray(data.items) ? data.items : Array.isArray(data.Items) ? data.Items : [];
+  return { items: mapContacts(rows), total: data.total ?? data.Total, rowCount: rows.length };
+}
+
 // Multi-select contacts combobox tied to the selected client.
 const ContactsCombobox = ({ accountNum, value = [], onChange, portalClassName, panelClassName }: ContactsComboboxProps) => {
   const [query, setQuery] = useState("");
-  const [options, setOptions] = useState<ContactOption[]>([]);
   const [selected, setSelected] = useState<ContactOption[]>(value);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [status, setStatus] = useState(indT("Visits_Create_SelectClientFirst", "Select a client first."));
-  const [hasLoaded, setHasLoaded] = useState(false);
   const [open, setOpen] = useState(false);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(true);
-  const [blocking, setBlocking] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [showNotFoundState, setShowNotFoundState] = useState(false);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const lastAccountRef = useRef(accountNum || "");
@@ -57,7 +83,7 @@ const ContactsCombobox = ({ accountNum, value = [], onChange, portalClassName, p
   const inputId = `${idBase}-contacts-input`;
   const listId = `${idBase}-contacts-options`;
 
-  useOutsideClick([containerRef, listRef], () => {
+  useOutsideClick([containerRef, panelRef], () => {
     setOpen(false);
     setShowNotFoundState(false);
     if (query.trim()) {
@@ -83,57 +109,35 @@ const ContactsCombobox = ({ accountNum, value = [], onChange, portalClassName, p
     }
   }, [value]);
 
-  const cancelPending = () => {
-    if (abortRef.current) {
-      abortRef.current.abort();
-      abortRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    return () => {
-      if (abortRef.current) {
-        abortRef.current.abort();
-        abortRef.current = null;
-      }
-    };
+  const onPage = useCallback((account: string, snapshot: VisitLookupSnapshot<ContactOption>) => {
+    setCachedContacts(account, snapshot);
+    setShowNotFoundState(false);
+    setStatus(snapshot.items.length
+      ? indFormat("Visits_Create_ContactCount", "{0} contacts", snapshot.items.length)
+      : indT("Visits_Create_NoContacts", "No contacts"));
   }, []);
-
-  const primeFromCache = () => {
-    const cached = getCachedContacts(accountNum) as ContactOption[] | null;
-    if (cached) {
-      setOptions(cached);
-      setShowNotFoundState(false);
-      setHasLoaded(true);
-      setHasMore(cached.length === 10);
-      setStatus(
-        cached.length
-          ? indFormat("Visits_Create_ContactCountCache", "{0} contacts (cache)", cached.length)
-          : indT("Visits_Create_NoContacts", "No contacts")
-      );
-      return true;
-    }
-    return false;
-  };
+  const onError = useCallback(() => {
+    setStatus(indT("Visits_Create_LoadContactsError", "Failed to load contacts."));
+  }, []);
+  const { snapshot, pending, failed, reset, load } = useVisitLookupPages(fetchContacts, onPage, onError);
+  const { items: options, hasMore } = snapshot;
+  const hasLoaded = snapshot.page > 0;
+  const loading = pending === "first";
+  const loadMore = useCallback(() => { void load("more"); }, [load]);
+  useFloatingPagination(panelRef, listRef, open && hasMore && !pending && !failed, loadMore);
 
   useEffect(() => {
-    cancelPending();
+    const cached = accountNum ? getCachedContacts(accountNum) as VisitLookupSnapshot<ContactOption> | null : null;
+    reset(accountNum, cached ?? undefined);
     setQuery("");
     setOpen(false);
-    setLoading(false);
-    setBlocking(false);
-    setLoadingMore(false);
     setActiveIndex(0);
     setShowNotFoundState(false);
-    setPage(1);
-    setHasMore(true);
 
     if (!accountNum) {
-      setOptions([]);
       setSelected([]);
       onChangeRef.current([]);
       setStatus(indT("Visits_Create_SelectClientFirst", "Select a client first."));
-      setHasLoaded(false);
       clearStoredSelection(lastAccountRef.current);
       lastAccountRef.current = "";
       return;
@@ -146,10 +150,11 @@ const ContactsCombobox = ({ accountNum, value = [], onChange, portalClassName, p
       clearStoredSelection(lastAccountRef.current);
     }
 
-    const usedCache = primeFromCache();
-    if (!usedCache) {
-      setOptions([]);
-      setHasLoaded(false);
+    if (cached) {
+      setStatus(cached.items.length
+        ? indFormat("Visits_Create_ContactCountCache", "{0} contacts (cache)", cached.items.length)
+        : indT("Visits_Create_NoContacts", "No contacts"));
+    } else {
       setStatus(indT("Visits_Create_PressArrowToLoadContacts", "Press ArrowDown to load contacts."));
     }
 
@@ -161,110 +166,18 @@ const ContactsCombobox = ({ accountNum, value = [], onChange, portalClassName, p
 
     lastAccountRef.current = accountNum;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountNum]);
+  }, [accountNum, reset]);
 
   useEffect(() => {
     onChangeRef.current(selected);
     if (accountNum) setStoredSelection(accountNum, selected);
   }, [selected, accountNum]);
 
-  const toText = (value: unknown): string => {
-    if (value === null || value === undefined) return "";
-    return String(value).trim();
-  };
-
-  const asObjectRecord = (value: unknown): Record<string, unknown> | null => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    return value as Record<string, unknown>;
-  };
-
-  const mapContacts = (items: unknown[] = []) =>
-    items
-      .map((entry) => {
-        if (isNoDataRow(entry)) return null;
-        const record = asObjectRecord(entry);
-        if (!record) return null;
-
-        const recId = toText(record.recId ?? record.RecId);
-        const name = toText(record.name ?? record.Name);
-        const cargo = toText(record.cargo ?? record.Cargo);
-        const empresa = toText(record.empresa ?? record.Empresa);
-
-        if (!recId || isNoDataText(name)) return null;
-
-        return {
-          value: recId,
-          text: name.toUpperCase(),
-          cargo: cargo.toUpperCase(),
-          empresa: empresa.toUpperCase(),
-        } as ContactOption;
-      })
-      .filter(Boolean) as ContactOption[];
-
-  const load = async (pageToLoad = 1, append = false) => {
-    if (!accountNum) return;
-    if (loading || loadingMore) return;
-    cancelPending();
-
-    if (!append) {
-      setLoading(true);
-      setBlocking(true);
-      if (pageToLoad === 1) setStatus(indT("Visits_Create_LoadingContacts", "Loading contacts..."));
-    } else {
-      setLoadingMore(true);
-      setBlocking(true);
-    }
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-    try {
-      const res = await fetchJson<ContactsDropdownResponse>(
-        `/Visitas/GetContactsForDropdown?accountNum=${encodeURIComponent(accountNum)}&page=${pageToLoad}&pageSize=10`,
-        { signal: controller.signal }
-      );
-      const rawItems = Array.isArray(res.items) ? res.items : Array.isArray(res.Items) ? res.Items : [];
-      const mapped = mapContacts(rawItems);
-      setOptions((prev) => {
-        const next = append ? [...prev, ...mapped] : mapped;
-        setCachedContacts(accountNum, next);
-        return next;
-      });
-      setShowNotFoundState(false);
-      setHasLoaded(true);
-      setHasMore(mapped.length === 10);
-      setPage(pageToLoad);
-      setStatus(mapped.length ? indFormat("Visits_Create_ContactCount", "{0} contacts", mapped.length) : indT("Visits_Create_NoContacts", "No contacts"));
-    } catch {
-      setStatus(indT("Visits_Create_LoadContactsError", "Failed to load contacts."));
-    } finally {
-      abortRef.current = null;
-      setLoading(false);
-      setLoadingMore(false);
-      setBlocking(false);
-    }
-  };
-
   const ensureLoaded = () => {
-    if (!accountNum) return;
-    if (hasLoaded && options.length) return;
-    if (primeFromCache()) return;
-    load(1, false);
+    if (!accountNum || hasLoaded || pending) return;
+    setStatus(indT("Visits_Create_LoadingContacts", "Loading contacts..."));
+    void load("first");
   };
-
-  const loadMoreContacts = React.useCallback(() => {
-    if (!accountNum || !hasMore || loadingMore || loading) return;
-    load(page + 1, true);
-  }, [accountNum, hasMore, loadingMore, loading, page]);
-
-  useEffect(() => {
-    if (!open || !listRef.current) return;
-    const el = listRef.current;
-    const onScroll = () => {
-      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 8) loadMoreContacts();
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, [open, loadMoreContacts]);
 
   const selectedValues = useMemo(() => {
     return new Set((selected || []).map((s) => String(s.value)));
@@ -380,7 +293,7 @@ const ContactsCombobox = ({ accountNum, value = [], onChange, portalClassName, p
                 setOpen(true);
               }}
             />
-            {(loading || blocking) && (
+            {pending && (
               <span className="absolute inset-y-0 right-9 flex items-center">
                 <Spinner />
               </span>
@@ -406,6 +319,7 @@ const ContactsCombobox = ({ accountNum, value = [], onChange, portalClassName, p
         </div>
           <FloatingList
             anchorRef={boxRef}
+            scrollPanelRef={panelRef}
             open={open}
             zIndex={380000}
             maxHeightClass="max-h-72"
@@ -458,8 +372,14 @@ const ContactsCombobox = ({ accountNum, value = [], onChange, portalClassName, p
                   </button>
                 );
               })}
+            {failed && (
+              <button type="button" className="w-full px-3 py-2 text-left text-primary hover:bg-primary/10"
+                disabled={pending === "more"} onClick={() => void load("more", true)}>
+                {indT("Dropdown_LoadMore", "Load more")}
+              </button>
+            )}
           </div>
-            {blocking && (
+            {pending && (
               <div className="absolute inset-0 z-70000 bg-white/70 backdrop-blur-[1px] flex items-center justify-center rounded-[var(--radius-xl)]">
                 <Spinner size="h-6 w-6" />
               </div>

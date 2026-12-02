@@ -990,6 +990,9 @@
   <data name="Dropdown_NoResults" xml:space="preserve">
     <value>Sem resultados.</value>
   </data>
+  <data name="Dropdown_LoadMore" xml:space="preserve">
+    <value>Carregar mais</value>
+  </data>
   <data name="Dropdown_ShowOptions" xml:space="preserve">
     <value>Mostrar opcoes</value>
   </data>

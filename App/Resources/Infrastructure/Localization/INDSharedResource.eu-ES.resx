@@ -1002,6 +1002,9 @@
   <data name="Dropdown_NoResults" xml:space="preserve">
     <value>Emaitzarik ez.</value>
   </data>
+  <data name="Dropdown_LoadMore" xml:space="preserve">
+    <value>Kargatu gehiago</value>
+  </data>
   <data name="Dropdown_ShowOptions" xml:space="preserve">
     <value>Aukerak erakutsi</value>
   </data>

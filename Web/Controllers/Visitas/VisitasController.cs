@@ -68,7 +68,7 @@ namespace IND_CRM_APP.Controllers
 
                 var items = result.GetAnyItems();
 
-                if (!result.Success && !items.Any())
+                if (!result.Success && (page > 1 || !items.Any()))
                 {
                     var msg = result.GetMessageOrDefault(_sr["Api_AccountsFetchFailed"].Value);
                     return StatusCode(StatusCodes.Status504GatewayTimeout, new { message = msg });
@@ -83,6 +83,8 @@ namespace IND_CRM_APP.Controllers
             catch (ApiException ex)
             {
                 _logger.LogError(ex, "Upstream API error in GetAccountsForDropdown");
+                if (page > 1)
+                    return StatusCode(StatusCodes.Status502BadGateway, new { message = _sr["Api_AccountsFetchFailed"].Value });
                 return Json(new { total = 0, items = Array.Empty<object>() });
             }
         }
@@ -105,6 +107,9 @@ namespace IND_CRM_APP.Controllers
             try
             {
                 var result = await _apiClient.GetContactosAsync(token, accountNum, page, pageSize);
+                // A failed continuation must be distinguishable from an empty page.
+                if (page > 1 && !result.Success)
+                    return StatusCode(StatusCodes.Status502BadGateway, new { message = _sr["Visits_Create_LoadContactsError"].Value });
 
                 var items = result.GetAnyItems();
 
@@ -117,6 +122,8 @@ namespace IND_CRM_APP.Controllers
             catch (ApiException ex)
             {
                 _logger.LogError(ex, "Upstream API error in GetContactsForDropdown");
+                if (page > 1)
+                    return StatusCode(StatusCodes.Status502BadGateway, new { message = _sr["Visits_Create_LoadContactsError"].Value });
                 return Json(new { total = 0, items = Array.Empty<object>() });
             }
         }

@@ -4,11 +4,13 @@ import Spinner from "../commons/Spinner.tsx";
 import { ChevronDownSvg, ChevronUpSvg } from "../commons/chevrons.tsx";
 import { fetchJson } from "../../services/apiService.ts";
 import { handleComboboxKeyDown } from "../../hooks/useComboboxKeyboard.ts";
+import { useFloatingPagination } from "../../hooks/useFloatingPagination.ts";
+import { useVisitLookupPages, VISIT_LOOKUP_PAGE_SIZE, type VisitLookupSnapshot } from "../../hooks/useVisitLookupPages.ts";
 import { useOutsideClick } from "../../hooks/useOutsideClick.ts";
 import { classNames } from "../../utils/classNames.ts";
 import { indFormat, indT } from "../../utils/indI18n.ts";
 import { mapAccountItem } from "../../utils/visitasMapping.ts";
-import { getClientCache, hasClientCache, setClientCache } from "../../utils/visitasStorage.ts";
+import { getClientCache, setClientCache } from "../../utils/visitasStorage.ts";
 
 export type ClientOption = {
   value: string;
@@ -32,6 +34,18 @@ type ClientSearchComboboxProps = {
   panelClassName?: string;
 };
 
+// Reads a page using the original submitted search term.
+async function fetchAccounts(term: string, page: number, signal: AbortSignal) {
+  const url = `/Visitas/GetAccountsForDropdown?term=${encodeURIComponent(term)}&page=${page}&pageSize=${VISIT_LOOKUP_PAGE_SIZE}`;
+  const data = await fetchJson<{ total?: number; items?: unknown[] }>(url, { signal });
+  const rows = data.items ?? [];
+  const items = rows.flatMap((item) => {
+    const mapped = mapAccountItem(item);
+    return mapped ? [mapped] : [];
+  });
+  return { items, total: data.total, rowCount: rows.length };
+}
+
 // Reusable client search combobox for visitas pages.
 const ClientSearchCombobox = ({
   value,
@@ -53,24 +67,18 @@ const ClientSearchCombobox = ({
   const minChars = 4;
 
   const [query, setQuery] = useState("");
-  const [options, setOptions] = useState<ClientOption[]>([]);
   const [fetchedQuery, setFetchedQuery] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [status, setStatus] = useState(() => indFormat("Visits_Create_MinChars", "Type at least {0} characters.", minChars));
   const [selected, setSelected] = useState<ClientOption | null>(value);
   const [open, setOpen] = useState(false);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(true);
-  const [blocking, setBlocking] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [showNotFoundState, setShowNotFoundState] = useState(false);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
 
-  useOutsideClick([containerRef, listRef], () => {
+  useOutsideClick([containerRef, panelRef], () => {
     setShowNotFoundState(false);
     setOpen(false);
   });
@@ -89,6 +97,53 @@ const ClientSearchCombobox = ({
     setShowNotFoundState(false);
   }, [value, shouldClearOnNull]);
 
+  const showFirstPage = useCallback((term: string, items: ClientOption[], cached: boolean) => {
+    setActiveIndex(0);
+    setFetchedQuery(term.trim().toLowerCase());
+    setShowNotFoundState(items.length === 0);
+    if (items.length === 0) {
+      setSelected(null);
+      setQuery("");
+      onSelected(null);
+      setStatus(indT("Common_NotFound", "Not found"));
+    } else {
+      setStatus(cached
+        ? indFormat("Visits_Create_ClientCountCache", "{0} clients (cache)", items.length)
+        : indFormat("Visits_Create_ClientCount", "{0} clients", items.length));
+    }
+    setOpen(true);
+  }, [onSelected]);
+
+  const onPage = useCallback((term: string, snapshot: VisitLookupSnapshot<ClientOption>) => {
+    if (snapshot.page !== 1) return;
+    setClientCache(term.trim().toLowerCase(), snapshot);
+    showFirstPage(term, snapshot.items, false);
+  }, [showFirstPage]);
+  const onError = useCallback((error: unknown) => {
+    const timedOut = error instanceof Error && error.message.toLowerCase().includes("timeout");
+    setStatus(timedOut
+      ? indT("Visits_Create_SearchTimeout", "The search took too long. Type more characters to narrow down.")
+      : indT("Visits_Create_LoadClientsError", "Failed to load clients."));
+  }, []);
+  const { snapshot, pending, failed, reset, load } = useVisitLookupPages(fetchAccounts, onPage, onError);
+  const options = snapshot.items;
+  const loading = pending === "first";
+  const loadingMore = pending === "more";
+  const loadMore = useCallback(() => { void load("more"); }, [load]);
+  useFloatingPagination(panelRef, listRef, open && snapshot.hasMore && !pending && !failed, loadMore);
+
+  const search = (term: string) => {
+    const cached = getClientCache(term.toLowerCase()) as VisitLookupSnapshot<ClientOption> | null;
+    reset(term, cached ?? undefined);
+    if (cached) {
+      showFirstPage(term, cached.items, true);
+      return;
+    }
+    setOpen(false);
+    setStatus(indT("Visits_Create_Searching", "Searching..."));
+    void load("first");
+  };
+
   const filtered = useMemo(() => {
     if (!query.trim()) return options;
     const q = query.trim().toLowerCase();
@@ -99,134 +154,6 @@ const ClientSearchCombobox = ({
   const resolvedActiveIndex =
     filtered.length > 0 ? Math.min(Math.max(activeIndex, 0), filtered.length - 1) : 0;
 
-  const cancelPending = () => {
-    if (abortRef.current) {
-      abortRef.current.abort();
-      abortRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    return () => {
-      if (abortRef.current) {
-        abortRef.current.abort();
-        abortRef.current = null;
-      }
-    };
-  }, []);
-
-  const search = async () => {
-    const currentQuery = query.trim().toLowerCase();
-    if (currentQuery.length < minChars) {
-      setShowNotFoundState(false);
-      setStatus(indFormat("Visits_Create_MinChars", "Type at least {0} characters.", minChars));
-      setOptions([]);
-      setHasMore(false);
-      return;
-    }
-    cancelPending();
-    setPage(1);
-    setHasMore(true);
-    setOpen(false);
-    const cacheKey = query.trim().toLowerCase();
-    if (hasClientCache(cacheKey)) {
-      const cached = (getClientCache(cacheKey) || []) as ClientOption[];
-      setActiveIndex(0);
-      setFetchedQuery(currentQuery);
-      setOptions(cached);
-      if (cached.length < 1) {
-        setSelected(null);
-        setQuery("");
-        setShowNotFoundState(true);
-        onSelected(null);
-        setStatus(indT("Common_NotFound", "Not found"));
-      } else {
-        setShowNotFoundState(false);
-        setStatus(indFormat("Visits_Create_ClientCountCache", "{0} clients (cache)", cached.length));
-      }
-      setHasMore(cached.length === 10);
-      setOpen(true);
-      return;
-    }
-    setLoading(true);
-    setBlocking(true);
-    setStatus(indT("Visits_Create_Searching", "Searching..."));
-    const controller = new AbortController();
-    abortRef.current = controller;
-    let shouldOpenOnFinish = false;
-    try {
-      const url = `/Visitas/GetAccountsForDropdown?term=${encodeURIComponent(query)}&page=1&pageSize=10`;
-      const data = await fetchJson<{ items?: unknown[] }>(url, { signal: controller.signal });
-      const items = (data.items || []).flatMap((item) => {
-        const mapped = mapAccountItem(item);
-        return mapped ? [mapped] : [];
-      });
-      setActiveIndex(0);
-      setFetchedQuery(currentQuery);
-      setClientCache(cacheKey, items);
-      setOptions(items);
-      if (items.length < 1) {
-        setSelected(null);
-        setQuery("");
-        setShowNotFoundState(true);
-        onSelected(null);
-        setStatus(indT("Common_NotFound", "Not found"));
-      } else {
-        setShowNotFoundState(false);
-        setStatus(indFormat("Visits_Create_ClientCount", "{0} clients", items.length));
-      }
-      setHasMore(items.length === 10);
-      shouldOpenOnFinish = true;
-    } catch (err: any) {
-      if (err?.name === "AbortError") {
-        setStatus(indT("Visits_Create_SearchCanceled", "Search canceled."));
-      } else if (String(err?.message || "").toLowerCase().includes("timeout")) {
-        setStatus(indT("Visits_Create_SearchTimeout", "The search took too long. Type more characters to narrow down."));
-      } else {
-        setStatus(indT("Visits_Create_LoadClientsError", "Failed to load clients."));
-      }
-    } finally {
-      abortRef.current = null;
-      setLoading(false);
-      setBlocking(false);
-      if (shouldOpenOnFinish) setOpen(true);
-    }
-  };
-
-  const loadMore = useCallback(async () => {
-    if (loadingMore || loading || !hasMore || query.trim().length < minChars) return;
-    setLoadingMore(true);
-    setBlocking(true);
-    const controller = new AbortController();
-    abortRef.current = controller;
-    try {
-      const nextPage = page + 1;
-      const url = `/Visitas/GetAccountsForDropdown?term=${encodeURIComponent(query)}&page=${nextPage}&pageSize=10`;
-      const data = await fetchJson<{ items?: unknown[] }>(url, { signal: controller.signal });
-      const items = (data.items || []).flatMap((item) => {
-        const mapped = mapAccountItem(item);
-        return mapped ? [mapped] : [];
-      });
-      setOptions((prev) => [...prev, ...items]);
-      setPage(nextPage);
-      setHasMore(items.length === 10);
-    } finally {
-      abortRef.current = null;
-      setLoadingMore(false);
-      setBlocking(false);
-    }
-  }, [loadingMore, loading, hasMore, query, page, minChars]);
-
-  useEffect(() => {
-    if (!open || !listRef.current) return;
-    const el = listRef.current;
-    const onScroll = () => {
-      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 8) loadMore();
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, [open, loadMore]);
-
   const selectOption = (opt: ClientOption) => {
     setSelected(opt);
     setQuery(opt.text);
@@ -236,13 +163,11 @@ const ClientSearchCombobox = ({
   };
 
   const requestSearchOrOpen = () => {
-    if (loading || blocking) return;
+    if (loading) return;
     const trimmed = query.trim();
     if (trimmed.length < minChars) {
-      cancelPending();
+      reset();
       setShowNotFoundState(false);
-      setOptions([]);
-      setHasMore(false);
       setStatus(indFormat("Visits_Create_MinChars", "Type at least {0} characters.", minChars));
       setOpen(true);
       return;
@@ -253,7 +178,7 @@ const ClientSearchCombobox = ({
     const shouldSearch = !isSelectionDisplay && qKey !== fetchedQuery;
 
     if (shouldSearch) {
-      search();
+      search(trimmed);
       return;
     }
 
@@ -280,7 +205,7 @@ const ClientSearchCombobox = ({
   const queryKey = query.trim().toLowerCase();
   const isSelectionDisplay = !!selected && query === (selected.text || "");
   const showSearchIcon =
-    !loading && !blocking && !isSelectionDisplay && queryKey.length >= minChars && (fetchedQuery === "" || queryKey !== fetchedQuery);
+    !pending && !isSelectionDisplay && queryKey.length >= minChars && (fetchedQuery === "" || queryKey !== fetchedQuery);
 
   const wrapperClass = isCompact ? "space-y-1 history-client-combobox" : "space-y-2";
   const labelClass = "form-label font-semibold";
@@ -327,10 +252,8 @@ const ClientSearchCombobox = ({
                 setSelected(null);
                 onSelected?.(null);
               }
-              cancelPending();
+              reset();
               setFetchedQuery("");
-              setOptions([]);
-              setHasMore(false);
               setStatus(
                 val.trim().length < minChars
                   ? indFormat("Visits_Create_MinChars", "Type at least {0} characters.", minChars)
@@ -341,8 +264,8 @@ const ClientSearchCombobox = ({
             onKeyDown={handleKeyDown}
             placeholder={resolvedPlaceholder}
             aria-label={resolvedLabel}
-            readOnly={loading || blocking}
-            aria-busy={loading || blocking}
+            readOnly={loading}
+            aria-busy={loading || loadingMore}
             role="combobox"
             aria-expanded={open}
             aria-controls={listId}
@@ -350,7 +273,7 @@ const ClientSearchCombobox = ({
           />
 
           <div className="absolute inset-y-0 right-0 flex items-center gap-1 pr-2">
-            {(loading || blocking) && (
+            {pending && (
               <span className="flex items-center px-2" aria-hidden="true">
                 {isCompact ? <Spinner size="h-4 w-4" /> : <Spinner />}
               </span>
@@ -373,14 +296,14 @@ const ClientSearchCombobox = ({
               type="button"
               className="flex items-center p-1.5 text-slate-500 hover:text-slate-600"
               onClick={() => {
-                if (loading || blocking) return;
+                if (loading) return;
                 if (open) {
                   setOpen(false);
                   return;
                 }
                 requestSearchOrOpen();
               }}
-              disabled={loading || blocking}
+              disabled={loading}
               aria-label={
                 open
                   ? indT("Visits_Create_HideClientOptions", "Hide client options")
@@ -393,6 +316,7 @@ const ClientSearchCombobox = ({
         </div>
       <FloatingList
         anchorRef={boxRef}
+        scrollPanelRef={panelRef}
         open={open}
         zIndex={400000}
         maxHeightClass="max-h-72"
@@ -451,6 +375,12 @@ const ClientSearchCombobox = ({
                   </button>
                 );
               })}
+            {failed && (
+              <button type="button" className="w-full px-3 py-2 text-left text-primary hover:bg-primary/10"
+                disabled={loadingMore} onClick={() => void load("more", true)}>
+                {indT("Dropdown_LoadMore", "Load more")}
+              </button>
+            )}
           </div>
         </FloatingList>
       </div>
