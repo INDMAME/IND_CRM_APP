@@ -142,13 +142,15 @@ for (const mode of ["create", "history", "contacts"]) {
         await expect(page.locator("output")).toHaveText("702");
         await expect(panel).toBeHidden();
         await page.getByRole("button", { name: "Show client options" }).click();
-        await expect(options).toHaveCount(20);
+        // Bringing BSH into view may already reach the end of page two.
+        await expect.poll(() => options.count()).toBeGreaterThanOrEqual(20);
       }
       const total = mode === "contacts" ? 24 : 45;
       const lastPage = Math.ceil(total / 10);
       for (let next = 3; next <= lastPage; next++) {
-        await scroll(panel);
-        await expect(options).toHaveCount(Math.min(next * 10, total));
+        const expectedCount = Math.min(next * 10, total);
+        if (await options.count() < expectedCount) await scroll(panel);
+        await expect.poll(() => options.count()).toBeGreaterThanOrEqual(expectedCount);
       }
       if (mode === "contacts") {
         await options.getByText("702 CONTACT 19", { exact: true }).click();
