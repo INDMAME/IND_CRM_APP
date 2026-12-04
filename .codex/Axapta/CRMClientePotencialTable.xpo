@@ -1846,9 +1846,9 @@ Formatversion: 1
         #
         #    ret = super();
         #
-        #    //MMS - 2026.11.19 - INICIO: Web CRM lock check (CRMWebRecordGuard)
+        #    //MMS - 2026.12.02 - INICIO: Comprobacion del bloqueo de la web CRM (CRMWebRecordGuard)
         #    ret = ret && CRMWebRecordGuard::checkChange(this);
-        #    //MMS - 2026.11.19 - FIN
+        #    //MMS - 2026.12.02 - FIN
         #
         #    return ret;
         #}
@@ -1924,9 +1924,9 @@ Formatversion: 1
         #        }
         #    }
         #
-        #    //MMS - 2026.11.19 - INICIO: Web CRM lock check (CRMWebRecordGuard)
+        #    //MMS - 2026.12.02 - INICIO: Comprobacion del bloqueo de la web CRM (CRMWebRecordGuard)
         #    ret = ret && CRMWebRecordGuard::checkChange(this);
-        #    //MMS - 2026.11.19 - FIN
+        #    //MMS - 2026.12.02 - FIN
         #
         #    return ret;
         #}

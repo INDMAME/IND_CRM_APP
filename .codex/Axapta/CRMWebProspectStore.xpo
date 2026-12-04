@@ -19,17 +19,17 @@ Formatversion: 1
       SOURCE #classDeclaration
         #public class CRMWebProspectStore
         #{
-        #    //MMS - 2026.11.19 - INICIO: Web CRM receiver of prospects (CRMClientePotencialTable)
-        #    //MMS - 2026.11.19 - It writes the values sent by the web as they come, marks WebLocked and uses
-        #    //MMS - 2026.11.19 - the table insert() and update(), which keep CRMAccountTable and the sector
-        #    //MMS - 2026.11.19 - line. No business validation here.
-        #    //MMS - 2026.11.19 - FIN
+        #    //MMS - 2026.12.02 - INICIO: Receptor de la web CRM para clientes potenciales (CRMClientePotencialTable)
+        #    //MMS - 2026.12.02 - Escribe los valores que envia la web tal como llegan, marca WebLocked y usa
+        #    //MMS - 2026.12.02 - insert() y update() de la tabla, que mantienen CRMAccountTable y la linea de
+        #    //MMS - 2026.12.02 - sector. Sin validaciones de negocio.
+        #    //MMS - 2026.12.02 - FIN
         #}
       ENDSOURCE
       SOURCE #accountRecId
         #static RecId accountRecId(CRMClientePotencialTable _prospect)
         #{
-        #    //MMS - 2026.11.19 - INICIO: RecId of the CRMAccountTable row created by the prospect insert()
+        #    //MMS - 2026.12.02 - INICIO: RecId de la fila de CRMAccountTable que crea el insert() del cliente potencial
         #    CRMAccountTable account;
         #    ;
         #    if (!_prospect.RecId)
@@ -40,14 +40,14 @@ Formatversion: 1
         #           && account.AccountNum == _prospect.ClientePotencialId;
         #
         #    return account.RecId;
-        #    //MMS - 2026.11.19 - FIN
+        #    //MMS - 2026.12.02 - FIN
         #}
       ENDSOURCE
       SOURCE #assignProspect
         #static void assignProspect(CRMClientePotencialTable _prospect, container _data, boolean _isNew)
         #{
-        #    //MMS - 2026.11.19 - INICIO: Copies positions 6 to 13 of the message into the prospect, as they come
-        #    //MMS - 2026.11.19 - UserId (responsible) is written only on creation.
+        #    //MMS - 2026.12.02 - INICIO: Copia las posiciones 6 a 13 del mensaje en el cliente potencial, tal como llegan
+        #    //MMS - 2026.12.02 - UserId (responsable) solo se escribe al crear.
         #    ;
         #    _prospect.Name            = conPeek(_data, 6);
         #    _prospect.RazonSocial     = conPeek(_data, 7);
@@ -61,14 +61,14 @@ Formatversion: 1
         #        _prospect.UserId = conPeek(_data, 13);
         #
         #    _prospect.WebLocked = NoYes::Yes;
-        #    //MMS - 2026.11.19 - FIN
+        #    //MMS - 2026.12.02 - FIN
         #}
       ENDSOURCE
       SOURCE #prospectResult
         #static container prospectResult(str _company, str _result, RecId _recId)
         #{
-        #    //MMS - 2026.11.19 - INICIO: Applied or duplicate result of a prospect, read again after the commit
-        #    //MMS - 2026.11.19 - ClientePotencialId travels through strFmt: right-adjusted EDTs reach COM as 0.
+        #    //MMS - 2026.12.02 - INICIO: Resultado applied o duplicate de un cliente potencial, leido de nuevo tras el commit
+        #    //MMS - 2026.12.02 - ClientePotencialId viaja con strFmt: los EDT ajustados a la derecha llegan a COM como 0.
         #    CRMClientePotencialTable prospect;
         #    ;
         #    select firstonly prospect
@@ -78,69 +78,69 @@ Formatversion: 1
         #                                          strFmt("%1", prospect.ClientePotencialId),
         #                                          prospect.modifiedDate, prospect.modifiedTime,
         #                                          "", "", CRMWebProspectStore::accountRecId(prospect), conNull());
-        #    //MMS - 2026.11.19 - FIN
+        #    //MMS - 2026.12.02 - FIN
         #}
       ENDSOURCE
       SOURCE #upsert
         #static container upsert(container _data)
         #{
-        #    //MMS - 2026.11.19 - INICIO: Creates or updates a prospect (prospects/upsert)
-        #    //MMS - 2026.11.19 - Input: 1 company, 2 messageId, 3 externalId, 4 version,
-        #    //MMS - 2026.11.19 -   5 axRecId (CRMClientePotencialTable.RecId), 6 Name, 7 RazonSocial, 8 City,
-        #    //MMS - 2026.11.19 -   9 CountryId, 10 StatisticsGroup, 11 OrigenContacto, 12 VATNum,
-        #    //MMS - 2026.11.19 -   13 UserId (only on creation).
-        #    //MMS - 2026.11.19 - Output: CRMWebStoreCommon::buildResult, code = ClientePotencialId,
-        #    //MMS - 2026.11.19 - accountRecId = RecId of its CRMAccountTable row.
-        #    str                      company;
+        #    //MMS - 2026.12.02 - INICIO: Crea o actualiza un cliente potencial (prospects/upsert)
+        #    //MMS - 2026.12.02 - Entrada: 1 empresa, 2 messageId, 3 externalId, 4 version,
+        #    //MMS - 2026.12.02 -   5 axRecId (CRMClientePotencialTable.RecId), 6 Name, 7 RazonSocial, 8 City,
+        #    //MMS - 2026.12.02 -   9 CountryId, 10 StatisticsGroup, 11 OrigenContacto, 12 VATNum,
+        #    //MMS - 2026.12.02 -   13 UserId (solo al crear).
+        #    //MMS - 2026.12.02 - Salida: CRMWebStoreCommon::buildResult, code = ClientePotencialId,
+        #    //MMS - 2026.12.02 - accountRecId = RecId de su fila de CRMAccountTable.
+        #    str                      targetCompany;
         #    str 36                   messageId;
         #    str 36                   externalId;
-        #    int                      version;
+        #    int                      messageVersion;
         #    RecId                    axRecId;
         #    str                      envelopeIssue;
         #    CRMClientePotencialTable prospect;
-        #    CRMWebSyncMap            map;
-        #    NumberSeq                numberSeq;
+        #    CRMWebSyncMap            syncMap;
+        #    NumberSeq                prospectNumberSeq;
         #    boolean                  isNew;
         #    str                      outcome;
         #    str                      errorCode;
         #    str                      errorMessage;
         #    container                result;
         #    ;
-        #    company = CRMWebStoreCommon::messageCompany(_data);
+        #    targetCompany = CRMWebStoreCommon::messageCompany(_data);
         #    envelopeIssue = CRMWebStoreCommon::envelopeError(_data, 13);
         #    if (envelopeIssue)
-        #        return CRMWebStoreCommon::rejected(company, "STORE_MESSAGE_INVALID", envelopeIssue);
+        #        return CRMWebStoreCommon::rejected(targetCompany, "STORE_MESSAGE_INVALID", envelopeIssue);
         #
-        #    messageId  = conPeek(_data, 2);
-        #    externalId = conPeek(_data, 3);
-        #    version    = conPeek(_data, 4);
+        #    messageId      = conPeek(_data, 2);
+        #    externalId     = conPeek(_data, 3);
+        #    messageVersion = conPeek(_data, 4);
         #
         #    infolog.clear(0);
         #    try
         #    {
         #        axRecId = conPeek(_data, 5);
         #
-        #        changecompany (company)
+        #        changecompany (targetCompany)
         #        {
         #            ttsbegin;
         #
-        #            map = CRMWebSyncMap::find(externalId, CRMWebStoreCommon::entityProspect(), true);
+        #            syncMap = CRMWebSyncMap::find(externalId, CRMWebStoreCommon::entityProspect(), true);
         #
-        #            //MMS - 2026.11.19 - Same message on a prospect that still exists (lost HTTP response).
-        #            if (map.RecId && map.LastMessageId == messageId && map.RefRecId)
+        #            //MMS - 2026.12.02 - Mismo mensaje sobre un cliente potencial que aun existe (respuesta HTTP perdida).
+        #            if (syncMap.RecId && syncMap.LastMessageId == messageId && syncMap.RefRecId)
         #            {
         #                select firstonly prospect
-        #                    where prospect.RecId == map.RefRecId;
+        #                    where prospect.RecId == syncMap.RefRecId;
         #
         #                if (prospect.RecId)
         #                    outcome = "duplicate";
         #            }
         #
-        #            if (!outcome && CRMWebStoreCommon::versionBehind(map, version))
+        #            if (!outcome && CRMWebStoreCommon::versionBehind(syncMap, messageVersion))
         #            {
         #                outcome      = "rejected";
         #                errorCode    = "STORE_VERSION_BEHIND";
-        #                errorMessage = CRMWebStoreCommon::versionBehindMessage(map);
+        #                errorMessage = CRMWebStoreCommon::versionBehindMessage(syncMap);
         #            }
         #
         #            if (!outcome)
@@ -157,10 +157,10 @@ Formatversion: 1
         #                        errorMessage = strFmt("El cliente potencial con RecId %1 no existe en Axapta.", axRecId);
         #                    }
         #                }
-        #                else if (map.RefRecId)
+        #                else if (syncMap.RefRecId)
         #                {
         #                    select firstonly forupdate prospect
-        #                        where prospect.RecId == map.RefRecId;
+        #                        where prospect.RecId == syncMap.RefRecId;
         #                }
         #            }
         #
@@ -169,9 +169,9 @@ Formatversion: 1
         #                isNew = !prospect.RecId;
         #                if (isNew)
         #                {
-        #                    numberSeq = NumberSeq::newGetNum(CustParameters::numRefCRMClientePotencialId());
+        #                    prospectNumberSeq = NumberSeq::newGetNum(CustParameters::numRefCRMClientePotencialId());
         #                    prospect.clear();
-        #                    prospect.ClientePotencialId = numberSeq.num();
+        #                    prospect.ClientePotencialId = prospectNumberSeq.num();
         #                }
         #
         #                CRMWebProspectStore::assignProspect(prospect, _data, isNew);
@@ -182,19 +182,19 @@ Formatversion: 1
         #                    prospect.update();
         #
         #                CRMWebStoreCommon::writeMap(externalId, CRMWebStoreCommon::entityProspect(),
-        #                                            tableNum(CRMClientePotencialTable), prospect.RecId, version, messageId);
+        #                                            tableNum(CRMClientePotencialTable), prospect.RecId, messageVersion, messageId);
         #                outcome = "applied";
         #            }
         #
         #            if (outcome == "applied" || outcome == "duplicate")
         #            {
         #                ttscommit;
-        #                result = CRMWebProspectStore::prospectResult(company, outcome, prospect.RecId);
+        #                result = CRMWebProspectStore::prospectResult(targetCompany, outcome, prospect.RecId);
         #            }
         #            else
         #            {
         #                ttsabort;
-        #                result = CRMWebStoreCommon::rejected(company, errorCode, errorMessage);
+        #                result = CRMWebStoreCommon::rejected(targetCompany, errorCode, errorMessage);
         #            }
         #        }
         #    }
@@ -203,12 +203,12 @@ Formatversion: 1
         #        if (appl.ttsLevel() > 0)
         #            ttsabort;
         #
-        #        result = CRMWebStoreCommon::rejected(company, "STORE_AX_EXCEPTION",
+        #        result = CRMWebStoreCommon::rejected(targetCompany, "STORE_AX_EXCEPTION",
         #                     strFmt("Error aplicando el cliente potencial en Axapta. %1", CRMWebStoreCommon::lastInfolog()));
         #    }
         #
         #    return result;
-        #    //MMS - 2026.11.19 - FIN
+        #    //MMS - 2026.12.02 - FIN
         #}
       ENDSOURCE
     ENDMETHODS

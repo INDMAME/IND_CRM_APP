@@ -19,17 +19,17 @@ Formatversion: 1
       SOURCE #classDeclaration
         #public class CRMWebContactStore
         #{
-        #    //MMS - 2026.11.19 - INICIO: Web CRM receiver of contacts (CRMContactoTable)
-        #    //MMS - 2026.11.19 - It writes the values sent by the web as they come, marks WebLocked and uses
-        #    //MMS - 2026.11.19 - the table insert() and update(). No business validation here.
-        #    //MMS - 2026.11.19 - FIN
+        #    //MMS - 2026.12.02 - INICIO: Receptor de la web CRM para contactos (CRMContactoTable)
+        #    //MMS - 2026.12.02 - Escribe los valores que envia la web tal como llegan, marca WebLocked y usa
+        #    //MMS - 2026.12.02 - insert() y update() de la tabla. Sin validaciones de negocio.
+        #    //MMS - 2026.12.02 - FIN
         #}
       ENDSOURCE
       SOURCE #assignContact
         #static void assignContact(CRMContactoTable _contact, container _data, boolean _isNew)
         #{
-        #    //MMS - 2026.11.19 - INICIO: Copies positions 6 to 13 of the message into the contact, as they come
-        #    //MMS - 2026.11.19 - AccountNum, Origen, Empresa and PhoneEmpresa are written only on creation.
+        #    //MMS - 2026.12.02 - INICIO: Copia las posiciones 6 a 13 del mensaje en el contacto, tal como llegan
+        #    //MMS - 2026.12.02 - AccountNum, Origen, Empresa y PhoneEmpresa solo se escriben al crear.
         #    ;
         #    if (_isNew)
         #    {
@@ -44,13 +44,13 @@ Formatversion: 1
         #    _contact.Email     = conPeek(_data, 10);
         #    _contact.Phone     = conPeek(_data, 11);
         #    _contact.WebLocked = NoYes::Yes;
-        #    //MMS - 2026.11.19 - FIN
+        #    //MMS - 2026.12.02 - FIN
         #}
       ENDSOURCE
       SOURCE #contactResult
         #static container contactResult(str _company, str _result, RecId _recId)
         #{
-        #    //MMS - 2026.11.19 - INICIO: Applied or duplicate result of a contact, read again after the commit
+        #    //MMS - 2026.12.02 - INICIO: Resultado applied o duplicate de un contacto, leido de nuevo tras el commit
         #    CRMContactoTable contact;
         #    ;
         #    select firstonly contact
@@ -59,66 +59,66 @@ Formatversion: 1
         #    return CRMWebStoreCommon::buildResult(_company, _result, contact.RecId, "",
         #                                          contact.modifiedDate, contact.modifiedTime,
         #                                          "", "", 0, conNull());
-        #    //MMS - 2026.11.19 - FIN
+        #    //MMS - 2026.12.02 - FIN
         #}
       ENDSOURCE
       SOURCE #upsert
         #static container upsert(container _data)
         #{
-        #    //MMS - 2026.11.19 - INICIO: Creates or updates a contact (contacts/upsert)
-        #    //MMS - 2026.11.19 - Input: 1 company, 2 messageId, 3 externalId, 4 version, 5 axRecId,
-        #    //MMS - 2026.11.19 -   6 AccountNum*, 7 Origen*, 8 Name, 9 Cargo, 10 Email, 11 Phone,
-        #    //MMS - 2026.11.19 -   12 Empresa*, 13 PhoneEmpresa* (* only on creation).
-        #    //MMS - 2026.11.19 - Output: CRMWebStoreCommon::buildResult.
-        #    str              company;
+        #    //MMS - 2026.12.02 - INICIO: Crea o actualiza un contacto (contacts/upsert)
+        #    //MMS - 2026.12.02 - Entrada: 1 empresa, 2 messageId, 3 externalId, 4 version, 5 axRecId,
+        #    //MMS - 2026.12.02 -   6 AccountNum*, 7 Origen*, 8 Name, 9 Cargo, 10 Email, 11 Phone,
+        #    //MMS - 2026.12.02 -   12 Empresa*, 13 PhoneEmpresa* (* solo al crear).
+        #    //MMS - 2026.12.02 - Salida: CRMWebStoreCommon::buildResult.
+        #    str              targetCompany;
         #    str 36           messageId;
         #    str 36           externalId;
-        #    int              version;
+        #    int              messageVersion;
         #    RecId            axRecId;
         #    str              envelopeIssue;
         #    CRMContactoTable contact;
-        #    CRMWebSyncMap    map;
+        #    CRMWebSyncMap    syncMap;
         #    boolean          isNew;
         #    str              outcome;
         #    str              errorCode;
         #    str              errorMessage;
         #    container        result;
         #    ;
-        #    company = CRMWebStoreCommon::messageCompany(_data);
+        #    targetCompany = CRMWebStoreCommon::messageCompany(_data);
         #    envelopeIssue = CRMWebStoreCommon::envelopeError(_data, 13);
         #    if (envelopeIssue)
-        #        return CRMWebStoreCommon::rejected(company, "STORE_MESSAGE_INVALID", envelopeIssue);
+        #        return CRMWebStoreCommon::rejected(targetCompany, "STORE_MESSAGE_INVALID", envelopeIssue);
         #
-        #    messageId  = conPeek(_data, 2);
-        #    externalId = conPeek(_data, 3);
-        #    version    = conPeek(_data, 4);
+        #    messageId      = conPeek(_data, 2);
+        #    externalId     = conPeek(_data, 3);
+        #    messageVersion = conPeek(_data, 4);
         #
         #    infolog.clear(0);
         #    try
         #    {
         #        axRecId = conPeek(_data, 5);
         #
-        #        changecompany (company)
+        #        changecompany (targetCompany)
         #        {
         #            ttsbegin;
         #
-        #            map = CRMWebSyncMap::find(externalId, CRMWebStoreCommon::entityContact(), true);
+        #            syncMap = CRMWebSyncMap::find(externalId, CRMWebStoreCommon::entityContact(), true);
         #
-        #            //MMS - 2026.11.19 - Same message on a contact that still exists (lost HTTP response).
-        #            if (map.RecId && map.LastMessageId == messageId && map.RefRecId)
+        #            //MMS - 2026.12.02 - Mismo mensaje sobre un contacto que aun existe (respuesta HTTP perdida).
+        #            if (syncMap.RecId && syncMap.LastMessageId == messageId && syncMap.RefRecId)
         #            {
         #                select firstonly contact
-        #                    where contact.RecId == map.RefRecId;
+        #                    where contact.RecId == syncMap.RefRecId;
         #
         #                if (contact.RecId)
         #                    outcome = "duplicate";
         #            }
         #
-        #            if (!outcome && CRMWebStoreCommon::versionBehind(map, version))
+        #            if (!outcome && CRMWebStoreCommon::versionBehind(syncMap, messageVersion))
         #            {
         #                outcome      = "rejected";
         #                errorCode    = "STORE_VERSION_BEHIND";
-        #                errorMessage = CRMWebStoreCommon::versionBehindMessage(map);
+        #                errorMessage = CRMWebStoreCommon::versionBehindMessage(syncMap);
         #            }
         #
         #            if (!outcome)
@@ -135,10 +135,10 @@ Formatversion: 1
         #                        errorMessage = strFmt("El contacto con RecId %1 no existe en Axapta.", axRecId);
         #                    }
         #                }
-        #                else if (map.RefRecId)
+        #                else if (syncMap.RefRecId)
         #                {
         #                    select firstonly forupdate contact
-        #                        where contact.RecId == map.RefRecId;
+        #                        where contact.RecId == syncMap.RefRecId;
         #                }
         #            }
         #
@@ -156,19 +156,19 @@ Formatversion: 1
         #                    contact.update();
         #
         #                CRMWebStoreCommon::writeMap(externalId, CRMWebStoreCommon::entityContact(),
-        #                                            tableNum(CRMContactoTable), contact.RecId, version, messageId);
+        #                                            tableNum(CRMContactoTable), contact.RecId, messageVersion, messageId);
         #                outcome = "applied";
         #            }
         #
         #            if (outcome == "applied" || outcome == "duplicate")
         #            {
         #                ttscommit;
-        #                result = CRMWebContactStore::contactResult(company, outcome, contact.RecId);
+        #                result = CRMWebContactStore::contactResult(targetCompany, outcome, contact.RecId);
         #            }
         #            else
         #            {
         #                ttsabort;
-        #                result = CRMWebStoreCommon::rejected(company, errorCode, errorMessage);
+        #                result = CRMWebStoreCommon::rejected(targetCompany, errorCode, errorMessage);
         #            }
         #        }
         #    }
@@ -177,12 +177,12 @@ Formatversion: 1
         #        if (appl.ttsLevel() > 0)
         #            ttsabort;
         #
-        #        result = CRMWebStoreCommon::rejected(company, "STORE_AX_EXCEPTION",
+        #        result = CRMWebStoreCommon::rejected(targetCompany, "STORE_AX_EXCEPTION",
         #                     strFmt("Error aplicando el contacto en Axapta. %1", CRMWebStoreCommon::lastInfolog()));
         #    }
         #
         #    return result;
-        #    //MMS - 2026.11.19 - FIN
+        #    //MMS - 2026.12.02 - FIN
         #}
       ENDSOURCE
     ENDMETHODS

@@ -297,41 +297,41 @@ Formatversion: 1
       SOURCE #find
         #static CRMWebSyncMap find(str 36 _externalId, int _entityType, boolean _forUpdate = false)
         #{
-        #    //MMS - 2026.11.19 - INICIO: Finds the mapping of a web id and entity type (unique index)
-        #    CRMWebSyncMap map;
+        #    //MMS - 2026.12.02 - INICIO: Busca la correspondencia de un id web y tipo de entidad (indice unico)
+        #    CRMWebSyncMap syncMap;
         #    ;
         #    if (!_externalId)
-        #        return map;
+        #        return syncMap;
         #
-        #    map.selectForUpdate(_forUpdate);
+        #    syncMap.selectForUpdate(_forUpdate);
         #
-        #    select firstonly map
+        #    select firstonly syncMap
         #        index hint ExternalIdEntityIdx
-        #        where map.ExternalId == _externalId
-        #           && map.EntityType == _entityType;
+        #        where syncMap.ExternalId == _externalId
+        #           && syncMap.EntityType == _entityType;
         #
-        #    return map;
-        #    //MMS - 2026.11.19 - FIN
+        #    return syncMap;
+        #    //MMS - 2026.12.02 - FIN
         #}
       ENDSOURCE
       SOURCE #findByRef
         #static CRMWebSyncMap findByRef(TableId _tableId, RecId _recId, boolean _forUpdate = false)
         #{
-        #    //MMS - 2026.11.19 - INICIO: Finds the mapping of an AX record (table id and RecId)
-        #    CRMWebSyncMap map;
+        #    //MMS - 2026.12.02 - INICIO: Busca la correspondencia de un registro de AX (id de tabla y RecId)
+        #    CRMWebSyncMap syncMap;
         #    ;
         #    if (!_tableId || !_recId)
-        #        return map;
+        #        return syncMap;
         #
-        #    map.selectForUpdate(_forUpdate);
+        #    syncMap.selectForUpdate(_forUpdate);
         #
-        #    select firstonly map
+        #    select firstonly syncMap
         #        index hint RefIdx
-        #        where map.RefTableId == _tableId
-        #           && map.RefRecId   == _recId;
+        #        where syncMap.RefTableId == _tableId
+        #           && syncMap.RefRecId   == _recId;
         #
-        #    return map;
-        #    //MMS - 2026.11.19 - FIN
+        #    return syncMap;
+        #    //MMS - 2026.12.02 - FIN
         #}
       ENDSOURCE
     ENDMETHODS
